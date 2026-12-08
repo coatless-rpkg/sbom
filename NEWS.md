@@ -10,6 +10,11 @@
   CycloneDX writes as the component's description and SPDX as the package's
   summary.
 
+* The tests no longer compile a schema that imports from a URL. With a
+  libxml2 older than 2.14.4, as on CRAN's Fedora machines, libxml2 fetches
+  such an import itself, so the tests could reach the network and failed
+  there.
+
 # sbom 0.1.0
 
 * Initial CRAN submission.

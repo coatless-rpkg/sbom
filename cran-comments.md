@@ -1,13 +1,34 @@
 ## Submission
 
-This is an update to sbom 0.1.0. It adds two features, both listed in
-NEWS.md: `checksums = TRUE` records the SHA-256 and MD5 of each CRAN or
-Bioconductor package's source tarball, and each R package's DESCRIPTION Title
-is now written as its description.
+This is an update to sbom 0.1.0. It fixes the test ERRORs on
+r-devel-linux-x86_64-fedora-clang and r-devel-linux-x86_64-fedora-gcc, and
+adds two features, both listed in NEWS.md: `checksums = TRUE` records the
+SHA-256 and MD5 of each CRAN or Bioconductor package's source tarball, and
+each R package's DESCRIPTION Title is now written as its description.
+
+## The test ERRORs on Fedora
+
+A test helper checked its network tripwire by compiling a schema that imports
+`http://example.invalid/tripwire.xsd`. xml2 routes such an import through R
+only when it is built against libxml2 2.14.4 or later. With an older libxml2,
+as on the Fedora machines, libxml2 fetches the import itself, so the tripwire
+never saw it and the test failed, and the test could reach the network. The
+helper no longer compiles any schema that imports from a URL. The tests that
+must compile nothing count the schemas compiled instead, which works with any
+libxml2, and no test reaches the network.
+
+## Description
+
+As asked at the last review, the Description no longer puts single quotes
+around acronyms (SPDX, SWID, OSV), or around CycloneDX, which is a standard
+rather than software.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+0 errors | 0 warnings | 1 note
+
+* Days since last update: 0. This update fixes the test ERRORs that the CRAN
+  checks of 0.1.0 show, as CRAN asked.
 
 ## Test environments
 
