@@ -38,24 +38,30 @@ test_that("the Title is short, in title case, and names no redundant phrase", {
   expect_false(grepl("Tools for|Toolkit for|for R\\b", title))
 })
 
-test_that("the Description opens well, quotes software names and expands every acronym", {
+test_that("the Description opens well, quotes only software names and expands every acronym", {
   desc <- gsub("\\s+", " ", release_description()[["Description"]])
   expect_false(grepl("^(This package|sbom|Functions for|The sbom)", desc, ignore.case = TRUE))
   sentences <- length(gregexpr("[.!?]( |$)", desc)[[1L]])
   expect_gte(sentences, 3L)
   expect_lte(sentences, 5L)
-  # Each name is quoted wherever it appears.
-  for (name in c("R", "CycloneDX", "SPDX", "SWID", "OSV", "renv", "Posit Connect", "Nix", "rix", "Shiny")) {
+  # Each software name is quoted wherever it appears.
+  for (name in c("R", "renv", "Posit Connect", "Nix", "rix", "Shiny")) {
     unquoted <- gsub(paste0("'", name, "'"), "", desc, fixed = TRUE)
     expect_false(grepl(paste0("\\b", name, "\\b"), unquoted), label = name)
     expect_true(grepl(paste0("'", name, "'"), desc, fixed = TRUE), label = name)
   }
+  # Standards and acronyms are not software, so they are never quoted, as
+  # CRAN asked at the review of 0.1.0.
+  for (name in c("CycloneDX", "SPDX", "SWID", "CSV", "OSV", "NTIA")) {
+    expect_true(grepl(paste0("\\b", name, "\\b"), desc), label = name)
+    expect_false(grepl(paste0("'", name, "'"), desc, fixed = TRUE), label = name)
+  }
   # Each acronym is spelled out where it first appears.
   for (acronym in list(
-    c("SPDX", "Software Package Data Exchange ('"),
-    c("SWID", "Software Identification ('"),
+    c("SPDX", "Software Package Data Exchange ("),
+    c("SWID", "Software Identification ("),
     c("CSV", "comma-separated values ("),
-    c("OSV", "Open Source Vulnerabilities ('"),
+    c("OSV", "Open Source Vulnerabilities ("),
     c("NTIA", "National Telecommunications and Information Administration (")
   )) {
     first <- regexpr(paste0("\\b", acronym[[1L]], "\\b"), desc)
