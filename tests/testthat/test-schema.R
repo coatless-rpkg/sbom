@@ -612,13 +612,17 @@ notes_of <- function(message) {
   data.frame(location = rep("", length(message)), message = message)
 }
 
-# Makes every way xml2 reaches the network fail loudly and be recorded, for
-# the rest of the calling test: its entity loader calls download_file_callback()
-# in xml2's namespace, which calls utils::download.file(), and read_xml()
-# opens a URL with curl::curl() when curl is installed, and with url()
-# otherwise. Checks first that the tripwire works on both routes: a schema
-# that imports by URL reaches it, and so does read_xml() given a URL.
-# Returns the environment whose `urls` lists what was asked for.
+# Makes every way xml2 reaches the network from R fail loudly and be
+# recorded, for the rest of the calling test: the entity loader that xml2
+# installs on libxml2 2.14.4 and later calls download_file_callback() in
+# xml2's namespace, which calls utils::download.file(), and read_xml() opens a
+# URL with curl::curl() when curl is installed, and with url() otherwise.
+# Checks first that the tripwire works on the read_xml() route, which never
+# leaves R. It never compiles a schema that imports by URL to probe the
+# entity loader: on an older libxml2, xml2 installs no loader, and libxml2
+# may fetch the import itself. The tests that must compile nothing count the
+# compilations instead (local_compile_count()). Returns the environment whose `urls` lists what was
+# asked for.
 local_no_network <- function(env = parent.frame()) {
   hits <- new.env(parent = emptyenv())
   hits$urls <- character()
@@ -626,29 +630,31 @@ local_no_network <- function(env = parent.frame()) {
     hits$urls <- c(hits$urls, as.character(url)[[1L]])
     stop("sbom must not use the network.")
   }
-  local_mocked_bindings(download_file_callback = record, .package = "xml2", .env = env)
+  if (exists("download_file_callback", envir = asNamespace("xml2"), inherits = FALSE)) {
+    local_mocked_bindings(download_file_callback = record, .package = "xml2", .env = env)
+  }
   local_mocked_bindings(download.file = record, .package = "utils", .env = env)
   local_mocked_bindings(url = record, .package = "base", .env = env)
   if (requireNamespace("curl", quietly = TRUE)) {
     local_mocked_bindings(curl = record, .package = "curl", .env = env)
   }
-  probe <- withr::local_tempfile(fileext = ".xsd")
-  write_text(paste0(
-    '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">',
-    '<xs:import namespace="urn:a" schemaLocation="http://example.invalid/tripwire.xsd"/>',
-    '<xs:element name="r"/></xs:schema>'
-  ), probe)
-  xml2::xml_validate(xml2::read_xml("<r/>"), xml2::read_xml(probe, options = c("NOBLANKS", "NONET")))
   expect_error(xml2::read_xml("http://example.invalid/tripwire.xml"), "sbom must not use the network.", fixed = TRUE)
-  # libxml2 on Windows loads a schema's import itself, failing offline, so
-  # the tripwire sees only the read_xml() route there.
-  expected <- c(
-    if (.Platform$OS.type != "windows") "http://example.invalid/tripwire.xsd",
-    "http://example.invalid/tripwire.xml"
-  )
-  expect_identical(hits$urls, expected)
+  expect_identical(hits$urls, "http://example.invalid/tripwire.xml")
   hits$urls <- character()
   hits
+}
+
+# Counts, for the rest of the calling test, the XML documents validated
+# against a schema, without compiling the schema: each counts as a pass.
+# Returns the environment whose `n` is the count.
+local_compile_count <- function(env = parent.frame()) {
+  compiled <- new.env(parent = emptyenv())
+  compiled$n <- 0L
+  local_mocked_bindings(validate_xml = function(...) {
+    compiled$n <- compiled$n + 1L
+    validation_result("pass")
+  }, .env = env)
+  compiled
 }
 
 test_that("the ISO SWID schema is not bundled, and the two W3C schemas it imports are", {
@@ -770,6 +776,7 @@ test_that("validate_sbom() reports the option's note on a failing tag as a note,
 
 test_that("schemas that would reach the network are never compiled", {
   hits <- local_no_network()
+  compiled <- local_compile_count()
   dir <- withr::local_tempdir()
   xs <- '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"'
   write_text(paste0(xs, '><xs:import namespace="urn:a" schemaLocation="http://example.invalid/a.xsd"/></xs:schema>\n'),
@@ -803,6 +810,7 @@ test_that("schemas that would reach the network are never compiled", {
     withr::local_options(sbom.swid_xsd = path)
     expect_identical(schema_validate(hinted, "swid"), list(status = "partial", findings = notes_of(swid_iso_note)), label = nm)
   }
+  expect_identical(compiled$n, 0L)
   expect_identical(hits$urls, character())
 })
 
@@ -927,12 +935,7 @@ test_that("a missing bundled W3C schema gives the structural rules, and nothing 
   skip_on_cran()
   hits <- local_no_network()
   local_stand_in_xsd()
-  compiled <- new.env(parent = emptyenv())
-  compiled$n <- 0L
-  local_mocked_bindings(validate_xml = function(...) {
-    compiled$n <- compiled$n + 1L
-    validation_result("pass")
-  })
+  compiled <- local_compile_count()
   # The install lacks xml.xsd, as a damaged or trimmed one would.
   w3c <- system.file("schemas", "swid", "xmldsig-core-schema.xsd", package = "sbom")
   missing <- file.path(withr::local_tempdir(), "xml.xsd")
